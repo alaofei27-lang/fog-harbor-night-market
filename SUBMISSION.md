@@ -57,10 +57,10 @@ HTTP preview. The official rules encourage committing the `.idea`, `.junie` or
 this repo. Do not claim tool use that has not happened.]
 
 ## Links to provide
-- Code repository (public, GitHub/GitLab/Bitbucket, MIT LICENSE at root): [URL]
-- Working demo (static page link): [URL]
+- Code repository (public, GitHub/GitLab/Bitbucket, MIT LICENSE at root): https://github.com/alaofei27-lang/fog-harbor-night-market
+- Working demo (static page link): https://alaofei27-lang.github.io/fog-harbor-night-market/
 - Demo video (public YouTube, < 3 min, shows gameplay end-to-end): [URL]
-- Bonus Prize AI workflow story: `AI_SHOWCASE.md` in the repo [direct URL]
+- Bonus Prize AI workflow story: https://github.com/alaofei27-lang/fog-harbor-night-market/blob/main/AI_SHOWCASE.md
 
 ## Testing instructions for judges
 Open the demo link (or `index.html` from the repo). Click stalls to collect
