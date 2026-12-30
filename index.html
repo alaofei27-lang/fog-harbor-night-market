@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fog Harbor Night Market — a 3-minute mystery</title>
+<style>
+:root{--ink:#f2e8d5;--gold:#ffd479;--panel:#182238;--line:#3a4a6e}
+*{box-sizing:border-box}
+body{font-family:Georgia,'Times New Roman',serif;color:var(--ink);margin:0;padding:24px 16px 48px;
+  background:radial-gradient(900px 420px at 50% -80px,#2b3a5f 0%,#101623 60%) #101623}
+main{max-width:880px;margin:auto}
+h1{font-size:32px;margin:6px 0 4px;text-shadow:0 0 24px rgba(255,212,121,.35)}
+.hook{font-size:18px;line-height:1.5;margin:8px 0}
+.hook b{color:var(--gold)}
+.bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:14px 0}
+.timer{font-size:34px;font-variant-numeric:tabular-nums;color:var(--gold);min-width:96px}
+.timer.urgent{color:#ff8a7a;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.55}}
+.tbar{flex:1;height:10px;background:#0b101d;border:1px solid var(--line);border-radius:6px;overflow:hidden;min-width:140px}
+.tbar i{display:block;height:100%;background:linear-gradient(90deg,#ffb35c,var(--gold));transition:width 1s linear}
+.tbar i.urgent{background:#ff8a7a}
+.stalls{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:12px;margin:16px 0}
+button{background:#1d2a44;color:var(--ink);border:1px solid var(--line);border-radius:12px;
+  padding:12px 14px;cursor:pointer;font:inherit;text-align:left;transition:border-color .15s,transform .15s}
+button:hover:not(:disabled){border-color:var(--gold);transform:translateY(-1px)}
+button:disabled{opacity:.45;cursor:default}
+.stall .icon{font-size:30px;display:block}
+.stall b{font-size:17px}
+.stall .who{display:block;color:var(--gold);margin:2px 0 6px}
+.stall .alibi{display:block;font-size:13.5px;line-height:1.45;color:#cfd6e8;font-style:italic}
+.stall .left{display:block;margin-top:8px;font-size:12.5px;color:#9fb0d0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:12px 0}
+.card h2{margin:0 0 10px;font-size:19px}
+label{display:block;margin:7px 0;line-height:1.45;cursor:pointer}
+label.off{opacity:.4;cursor:default}
+.count{color:#9fb0d0;font-size:14px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.actions button{text-align:center}
+#accuseBtn{border-color:var(--gold);font-weight:bold}
+#result{border-color:var(--gold)}
+#result .reveal{background:#101a2e;border-left:4px solid var(--gold);border-radius:8px;padding:12px 14px;margin:12px 0;line-height:1.55}
+#result .reveal .lie{font-style:italic;color:#cfd6e8}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.timer.urgent{animation:none}button{transition:none}}
+</style></head><body><main>
+<h1>🌫️ Fog Harbor Night Market</h1>
+<p class="hook">The singer vanished at <b>21:40</b>. Four stalls, four alibis — one is lying.
+You have <b>3 minutes</b>: search the stalls (each search costs <b>8 seconds</b> —
+grabbing everything leaves no time to think), then accuse with <b>two pieces of evidence
+that break the liar’s alibi</b>. Right person, wrong proof — they walk into the fog.</p>
+<p><button id="modeBtn">Mode: Solo (booth default)</button> <span id="turn" aria-live="polite"></span></p>
+<p id="live" class="sr-only" aria-live="polite"></p>
+<div class="bar"><div class="timer" id="timer" aria-live="off">3:00</div>
+<div class="tbar"><i id="tfill" style="width:100%"></i></div></div>
+<div class="stalls" id="stalls"></div>
+<div class="card"><h2 id="evHeading" tabindex="-1">Evidence found <span class="count" id="evCount"></span></h2><div id="found">None yet — search a stall.</div></div>
+<div class="card"><h2>Confront <span class="count" id="confrontCount"></span></h2>
+<p class="count">Pick a suspect below and one piece of evidence above, then confront them
+(costs 10 seconds). They will talk — but talk is not proof.</p>
+<div class="actions"><button id="confrontBtn" disabled>Confront with selected evidence</button></div>
+<p id="reaction" aria-live="polite"></p></div>
+<div class="card"><h2>Accuse</h2><div id="accuse"></div>
+<div class="actions">
+<button id="pinBtn" disabled>📌 Pin as my theory (notebook, no judgement)</button>
+<button id="accuseBtn" disabled>Make the accusation</button>
+<button id="restart">Restart (new contradiction)</button>
+</div><p class="count" id="hint">Pick a suspect and exactly two pieces of evidence.</p></div>
+<div class="card" id="result" hidden></div>
+</main>
+<script src="src/game-logic.js"></script>
+<script>
+let variantIndex = nextVariantIndex(-1), game, timerId, players = 1, resetId, resetIn = 0, resetScheduled = false, clockAnchor, endingAnnounced = false;
+// Selection is explicit JS state, never read back from the old DOM in
+// render(). The old render-preserves-selection trick read the previous
+// game's checked suspect radio during start(), so the next booth player
+// inherited the last player's suspect (audit 2026-12-30; Qwen + DeepSeek
+// critique: state drives the DOM, change events are input only).
+let sel = { suspect: null, ev: [] };
+// Double-activation guard (see createActionGuard): a double-tap must not
+// search twice or burn both confronts. Not reset by start() — a Restart
+// double-click would otherwise clear its own guard and restart twice;
+// timestamps expire on their own.
+const allowAction = createActionGuard();
+// Real-elapsed-time calibration: a throttled/backgrounded tab or sleeping
+// laptop must not pause the 3-minute clock (see syncClock in game-logic).
+// Returns false when the sync ran the clock out — the fog ending is
+// rendered and the pending action must be aborted, so an accusation
+// clicked after real time expired can never succeed.
+function syncNow(){
+  if(!game || game.over) return false;
+  syncClock(game, clockAnchor, performance.now(), Date.now());
+  if(game.over){ clearInterval(timerId); render(); return false; }
+  return true;
+}
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && syncNow()) renderTimer(); });
+window.addEventListener('focus', ()=>{ if(syncNow()) renderTimer(); });
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function selection(){
+  return { suspect: sel.suspect, ev: [...sel.ev] };
+}
+// Timer-only update for the 250ms interval. Full render() rebuilds stalls /
+// evidence / accuse DOM; calling it every second destroyed keyboard focus
+// mid-tab (audit 2026-12-29). The interval still ticks the logic clock and
+// full-renders the moment the case ends, so fog timing cannot desync.
+function renderTimer(){
+  const t = $('timer');
+  t.textContent = Math.floor(game.secondsLeft/60)+':'+String(game.secondsLeft%60).padStart(2,'0');
+  const urgent = game.secondsLeft<=30 && !game.over;
+  t.classList.toggle('urgent', urgent);
+  const fill = $('tfill');
+  fill.style.width = (game.secondsLeft/180*100)+'%';
+  fill.classList.toggle('urgent', urgent);
+}
+// Full renders (search / mark / select) replace the clicked control, which
+// would drop keyboard focus to <body>. Remember which control had focus and
+// restore it to its replacement when it is still enabled (Gemini/Qwen
+// critique 2026-12-29).
+function focusSelector(el){
+  if(!el || el===document.body) return null;
+  if(el.dataset && el.dataset.stall) return `[data-stall="${el.dataset.stall}"]`;
+  if(el.dataset && el.dataset.mark) return `[data-mark="${el.dataset.mark}"]`;
+  if(el.classList && el.classList.contains('ev')) return `.ev[value="${el.value}"]`;
+  if(el.name==='suspect') return `input[name=suspect][value="${el.value}"]`;
+  if(el.id) return '#'+el.id;
+  return null;
+}
+function render(){
+  const focusSel = focusSelector(document.activeElement);
+  $('turn').textContent = game.players===2 && !game.over ? 'Detective '+(game.turn+1)+', your search.' : '';
+  renderTimer();
+  $('stalls').innerHTML = SUSPECTS.map(s=>{
+    const left = CLUES.filter(c=>c.where===s.id && !game.found.includes(c.id)).length;
+    return `<button class="stall" data-stall="${s.id}" ${left&&!game.over?'':'disabled'}>
+      <span class="icon" aria-hidden="true">${s.icon}</span><b>${esc(s.stall)}</b>
+      <span class="who">${esc(s.name)}</span>
+      <span class="alibi">${esc(s.alibi)}</span>
+      <span class="left">${left ? '🔍 Search (−8s) — '+left+' clue'+(left>1?'s':'')+' hidden here' : '✓ Searched clean'}</span>
+    </button>`;
+  }).join('');
+  document.querySelectorAll('[data-stall]').forEach(b=>b.onclick=()=>{
+    if(!allowAction('search:'+b.dataset.stall, performance.now())) return;
+    if(!syncNow()) return;
+    const cid = nextSearchClue(game, b.dataset.stall);
+    if(cid){ collectClue(game,cid); render(); }
+  });
+  sel.ev = sel.ev.filter(id => game.found.includes(id));
+  const prev = selection();
+  $('found').innerHTML = game.found.length
+    ? game.found.map(id=>{
+        const checked = prev.ev.includes(id);
+        const capped = !checked && prev.ev.length>=2;
+        return `<label class="${capped?'off':''}"><input type="checkbox" class="ev" value="${id}"
+          ${checked?'checked':''} ${capped||game.over?'disabled':''}> ${esc(clueText(game,id))}</label>`}).join('')
+    : 'None yet — search a stall.';
+  $('evCount').textContent = game.found.length ? '— '+prev.ev.length+'/2 chosen for the accusation' : '';
+  const markLabel = { suspect:'🔎 suspect', cleared:'✓ cleared' };
+  $('accuse').innerHTML = SUSPECTS.map(s=>{
+    const m = game.marks[s.id];
+    return `<label><input type="radio" name="suspect" value="${s.id}" ${prev.suspect===s.id?'checked':''} ${game.over?'disabled':''}>
+     ${s.icon} ${esc(s.name)}</label>
+     <button type="button" class="markBtn" data-mark="${s.id}" ${game.over?'disabled':''}
+       title="Notebook: tap to cycle suspect / cleared / unmarked. Your notes only — the game never judges them.">
+       📓 ${m ? markLabel[m.mark]+(game.players===2?' (Det. '+(m.by+1)+')':'') : 'mark'}</button>`;
+  }).join('') + (game.theory
+    ? `<p class="count">📌 Pinned theory: ${esc(SUSPECTS.find(x=>x.id===game.theory.suspectId).name)} — notebook only, unjudged until the case ends.</p>` : '');
+  document.querySelectorAll('[data-mark]').forEach(b=>b.onclick=()=>{ if(!allowAction('mark:'+b.dataset.mark, performance.now())) return; if(!syncNow()) return; setMark(game,b.dataset.mark); render(); });
+  document.querySelectorAll('.ev, input[name=suspect]').forEach(el=>el.onchange=()=>{
+    // Copy the event into state FIRST (DeepSeek critique): if the clock
+    // sync then runs time out and renders the fog ending, that render
+    // must already see this click, not overwrite it with stale state.
+    if(el.name==='suspect') sel.suspect = el.value;
+    else if(el.checked){ if(!sel.ev.includes(el.value) && sel.ev.length<2) sel.ev.push(el.value); }
+    else sel.ev = sel.ev.filter(id => id !== el.value);
+    if(syncNow()) render();
+  });
+  const ready = !game.over && prev.suspect && prev.ev.length===2;
+  $('accuseBtn').disabled = !ready;
+  $('pinBtn').disabled = !ready;
+  $('confrontCount').textContent = '— '+game.confrontsLeft+' left this game';
+  // A repeated pair would only replay the identical static reaction, so
+  // the button disables with the reason on it (Gemini critique: a bare
+  // disabled button reads as a bug) and the line is re-shown free for
+  // re-reading instead of charging a confront for it.
+  const pairDone = prev.suspect && prev.ev.length===1 && hasConfronted(game, prev.suspect, prev.ev[0]);
+  $('confrontBtn').disabled = game.over || !prev.suspect || prev.ev.length!==1 || game.confrontsLeft<=0 || pairDone;
+  $('confrontBtn').textContent = pairDone
+    ? 'Already confronted with this evidence — same answer, no charge'
+    : 'Confront with selected evidence';
+  // Reaction display is derived from the current selection (audit
+  // 2026-12-30, GPT + Qwen critique): show the line only while the
+  // selected pair is the confronted one, clear it when the selection
+  // moves on — the old code passed `game` as confrontReaction's first
+  // argument (its signature is (suspectId, clueId)), got null, and
+  // emptied the element render() ran right after a paid confrontation,
+  // so the player never saw the answer they paid 10s for; and it never
+  // cleared, leaving one suspect's line under another's selection.
+  // Update only on change so unrelated renders do not re-announce the
+  // aria-live region. No game.over guard: a confrontation that runs the
+  // clock out still shows its line beside the fog ending.
+  const reactionText = pairDone ? confrontReaction(prev.suspect, prev.ev[0]) : '';
+  if($('reaction').textContent !== reactionText) $('reaction').textContent = reactionText;
+  $('hint').textContent = game.over ? '' : ready
+    ? 'Ready. Two pieces of evidence, one name — make it count.'
+    : 'Pick a suspect and exactly two pieces of evidence.';
+  if(game.ending){
+    clearInterval(timerId);
+    const r = reveal(game);
+    $('result').hidden=false;
+    $('result').innerHTML=`<h2 id="resultHeading" tabindex="-1">${esc(game.ending.title)}</h2><p>${esc(game.ending.reason)}</p>
+      <div class="reveal"><b>The truth:</b> ${r.culprit.icon} ${esc(r.culprit.name)}<br>
+      <span class="lie">The lie: ${esc(r.alibi)}</span><br>${esc(r.breaks)}<br>
+      <b>Key evidence:</b> ${r.keyEvidence.map(c=>'“'+esc(c.text)+'”').join(' + ')}</div>
+      ${(()=>{ const b = scoreBreakdown(game);
+        return `<p>Score: <b>${b.total}</b> = case ${b.base} + speed ${b.speed} + evidence ${b.clues}` +
+          ` · Evidence found: ${game.found.length}/${CLUES.length}</p>`; })()}
+      ${(()=>{ const nb = notebookReplay(game);
+        if(!nb || (!nb.marks.length && !nb.theory)) return '';
+        const nm = id => esc(SUSPECTS.find(x=>x.id===id).name);
+        return '<p>📓 <b>Your notebook vs the truth:</b> ' +
+          (nb.marks.length ? 'marks — ' + nb.marks.map(m=>nm(m.suspectId)+': '+m.mark).join(', ') + '. ' : '') +
+          (nb.theory ? 'Pinned theory named ' + nm(nb.theory.suspectId) + ' — ' +
+            (nb.theoryNamedCulprit ? 'the right name.' : 'not the culprit.') : '') + '</p>'; })()}
+      <p><i>Replay:</i> ${game.log.map(l=>l.type).join(' → ')}</p>
+      <p>Four contradiction variants, drawn at random — never the same liar twice in a row.
+      Next player in <b id="resetIn">${resetIn||20}</b>s — or press Restart now.</p>`;
+    // Booth-ready: clean auto-reset for the next player in line. Scheduled
+    // once per ending — a re-render (e.g. toggling Solo/Duo for the next
+    // player) must not restart the 20s countdown.
+    if(!resetScheduled){
+      resetScheduled = true; clearInterval(resetId); resetIn = 20;
+      resetId = setInterval(()=>{ resetIn--;
+        const el = $('resetIn'); if(el) el.textContent = Math.max(resetIn,0);
+        if(resetIn<=0){ clearInterval(resetId); variantIndex=nextVariantIndex(variantIndex); start(true); } },1000);
+    }
+  }
+  // Focus repair (audit 2026-12-30, GPT + Gemini critique): restoring focus
+  // only when the replacement stayed enabled dropped keyboard focus to
+  // <body> exactly at the big moments — searching a stall's last clue
+  // disables that stall, accusing disables the accuse button, timeout
+  // disables everything — and the result panel was never announced.
+  // Transition-aware, never stealing: repair only when this render disabled
+  // or removed the focused control (or nothing had focus at the ending).
+  // Ending announcement uses ONE channel: focus the result heading, or, if
+  // focus legitimately sits on a still-enabled control (Restart/mode), say
+  // it via the live region instead — both would double-announce. The
+  // endingAnnounced latch stops a later re-render (mode toggle during the
+  // 20s result screen) from stealing focus or re-announcing.
+  const focusTarget = focusSel ? document.querySelector(focusSel) : null;
+  const focusUsable = Boolean(focusTarget && !focusTarget.disabled && !focusTarget.closest('[hidden]'));
+  let focusHandled = false;
+  if(game.ending && !endingAnnounced){
+    endingAnnounced = true;
+    if(!focusUsable){ const h = $('resultHeading'); if(h){ h.focus(); focusHandled = true; } }
+    else $('live').textContent = game.ending.title + '. ' + game.ending.reason;
+  }
+  if(!focusHandled){
+    if(focusUsable) focusTarget.focus();
+    else if(focusSel){
+      // Mid-game: the focused control was just disabled (stall searched
+      // clean, confronts exhausted). Deterministic fallback: next enabled
+      // stall after it in board order, else first enabled stall, else the
+      // evidence heading (all stalls clean).
+      const stalls = [...document.querySelectorAll('[data-stall]:not(:disabled)')];
+      const m = focusSel.match(/data-stall="([^"]+)"/);
+      let next = null;
+      if(m){
+        const order = SUSPECTS.map(s=>s.id);
+        const after = order.slice(order.indexOf(m[1]) + 1);
+        next = stalls.find(b=>after.includes(b.dataset.stall));
+      }
+      (next || stalls[0] || $('evHeading')).focus();
+    }
+  }
+}
+function start(announce){
+  clearInterval(resetId); resetScheduled=false; resetIn=0; endingAnnounced=false;
+  // Clear the old result DOM too: leaving the (focused) result heading
+  // inside a hidden panel would let render() restore focus into it.
+  game = createGame(variantIndex,{players});
+  sel = { suspect: null, ev: [] }; // new player, clean slate — no inherited suspect
+  $('result').hidden=true; $('result').innerHTML=''; $('reaction').textContent='';
+  clockAnchor = createClockAnchor(performance.now(), Date.now()); render();
+  clearInterval(timerId);
+  timerId=setInterval(()=>{ if(syncNow()) renderTimer(); },250);
+  if(announce){
+    // Restart / booth auto-reset: a non-visual player must hear the new
+    // case is ready (Gemini critique). Focus moves to the first stall only
+    // when it was lost with the old result; a player who just pressed
+    // Restart or the mode toggle keeps focus where they put it.
+    // Clear first: setting identical text twice in a row may not re-announce.
+    $('live').textContent = '';
+    requestAnimationFrame(()=>{ $('live').textContent = 'New case ready. Three minutes — search the stalls.'; });
+    const ae = document.activeElement;
+    if(!ae || ae===document.body || ae.id==='resultHeading' || ae.disabled){
+      const first = document.querySelector('[data-stall]:not(:disabled)');
+      if(first) first.focus();
+    }
+  }
+}
+$('accuseBtn').onclick=()=>{
+  if(!allowAction('accuse', performance.now())) return;
+  if(!syncNow()) return;
+  const { suspect, ev } = selection();
+  const r = accuse(game, suspect, ev);
+  if(!r.ok){ $('hint').textContent = 'Not yet: '+r.reason; return; }
+  render();
+};
+$('pinBtn').onclick=()=>{
+  const { suspect, ev } = selection();
+  if(!allowAction('pin:'+suspect+'+'+ev.join(','), performance.now())) return;
+  if(!syncNow()) return;
+  const r = pinTheory(game, suspect, ev);
+  if(!r.ok){ $('hint').textContent = 'Not yet: '+r.reason; return; }
+  render();
+};
+$('confrontBtn').onclick=()=>{
+  const { suspect, ev } = selection();
+  if(!allowAction('confront:'+suspect+'+'+ev[0], performance.now())) return;
+  if(!syncNow()) return;
+  const r = confront(game, suspect, ev[0]);
+  render(); // derives the reaction line from the now-confronted selection
+  if(!r.ok) $('reaction').textContent = 'Not yet: '+r.reason;
+};
+$('restart').onclick=()=>{ if(!allowAction('restart', performance.now())) return; variantIndex=nextVariantIndex(variantIndex); start(true); };
+// Mode toggle preserves the current case (switchMode) — it must never
+// reset the clock/clues on the same culprit. After a case ends it only
+// sets the mode the next auto-reset/restart game will use.
+$('modeBtn').onclick=()=>{ if(!allowAction('mode', performance.now())) return; if(!game.over && !syncNow()) return; players = players===1?2:1;
+  $('modeBtn').textContent = players===1 ? 'Mode: Solo (booth default)' : 'Mode: Duo detectives (alternate searches, either may accuse)';
+  switchMode(game, players); render(); };
+start();
+</script></body></html>
