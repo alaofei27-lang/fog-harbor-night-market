@@ -50,16 +50,19 @@ brief: under 3 minutes, instantly understandable controls, clean reset between
 players, replayable without memorisation.
 
 ## JetBrains tools used (tooling explanation)
-[TO FILL AFTER REAL USE — see JETBRAINS_EVIDENCE.md. Name the IDE/tool and the
-specific features used on this code, e.g. WebStorm test runner / refactoring /
-HTTP preview. The official rules encourage committing the `.idea`, `.junie` or
-`.air` folder as supporting evidence; do that once the IDE has really opened
-this repo. Do not claim tool use that has not happened.]
+WebStorm (trial) was installed on 2026-12-30 and used to open this project;
+the `.idea` project folder from that session is the supporting evidence (see
+JETBRAINS_EVIDENCE.md). We claim only that verified use — no IDE feature
+(test runner, refactoring, preview) is claimed beyond opening and inspecting
+the project in WebStorm.
 
 ## Links to provide
 - Code repository (public, GitHub/GitLab/Bitbucket, MIT LICENSE at root): https://github.com/alaofei27-lang/fog-harbor-night-market
 - Working demo (static page link): https://alaofei27-lang.github.io/fog-harbor-night-market/
-- Demo video (public YouTube, < 3 min, shows gameplay end-to-end): [URL]
+- Demo video (public YouTube, < 3 min, shows gameplay end-to-end):
+  https://www.youtube.com/watch?v=HhxDOboZXpM (2:18, full winning
+  playthrough; published public 2027-01-01, also filled into the Devpost
+  draft's Demo video URL field).
 - Bonus Prize AI workflow story: https://github.com/alaofei27-lang/fog-harbor-night-market/blob/main/AI_SHOWCASE.md
 
 ## Testing instructions for judges
